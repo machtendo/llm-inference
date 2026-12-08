@@ -962,33 +962,24 @@ EOF
 
   echo
   say "${YLW}READ FIRST:${RST}"
-  say "1. Keep THIS session open the whole time."
+  say "1. Answer everything BEFORE pf turns on. The moment pf enables, an"
+  say "   SSH-hosted setup session freezes/drops (established connections"
+  say "   cannot create state under the new ruleset — known pf behavior)."
   say "2. A 5-minute auto-disable watchdog arms before pf turns on."
-  say "3. You cancel it ONLY after a fresh login from a listed admin machine works."
+  say "3. If the SSH test works, cancel the watchdog from ANY fresh admin"
+  say "   session or the console: sudo pkill -f 'sleep 300'"
   pause_here
+
+  # All decisions happen BEFORE pf turns on: once pf enables, an SSH-hosted
+  # session freezes/drops (established connections cannot create state; only
+  # fresh SYNs match the pass rule) — observed 2026-12-08. After enable, the
+  # watchdog must be cancelable out-of-band from any fresh admin session.
+  local want_boot_daemon=0
+  [[ $(ask_yn "Install LaunchDaemon so pf re-enables at boot?" "yes") == 0 ]] && want_boot_daemon=1
 
   [[ $(ask_yn "Arm watchdog and enable pf now?" "yes") == 0 ]] || { warn "pf left untouched."; return 0; }
 
-  sudo sh -c 'sleep 300 && pfctl -d >/dev/null 2>&1' &
-  local wd_pid=$!
-  ok "Watchdog armed (PID $wd_pid): pf auto-disables in 300s unless you confirm below."
-
-  sudo pfctl -f /etc/pf.conf && sudo pfctl -E
-  ok "pf ENABLED. Active rules:"
-  sudo pfctl -sr | sed 's/^/  /'
-
-  say "TEST NOW from the desktop (${ADMIN_IPS%%,*} ...):"
-  say "  ssh ${LLM_USER}@${LOCAL_IP} 'echo alive'"
-  say "You have 5 minutes. If it fails, do nothing — pf disables itself."
-
-  if [[ $(ask_yn "Did SSH from the admin machine WORK, and should pf STAY enabled?" "no") == 0 ]]; then
-    sudo kill "$wd_pid" 2>/dev/null && ok "Watchdog canceled — pf stays enabled."
-  else
-    say "Watchdog left running — pf will disable itself within 5 minutes."
-    say "Fix admin IPs in $anchor and re-run this phase."
-  fi
-
-  if [[ $(ask_yn "Install LaunchDaemon so pf re-enables at boot?" "yes") == 0 ]]; then
+  if [[ $want_boot_daemon == 1 ]]; then
     sudo tee /Library/LaunchDaemons/local.pf.plist >/dev/null <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1002,6 +993,37 @@ EOF
 EOF
     sudo launchctl load /Library/LaunchDaemons/local.pf.plist 2>/dev/null
     ok "pf boot daemon installed"
+    warn "If the SSH test below FAILS, remove it before rebooting:"
+    warn "  sudo launchctl unload /Library/LaunchDaemons/local.pf.plist && sudo rm /Library/LaunchDaemons/local.pf.plist"
+  fi
+
+  sudo sh -c 'sleep 300 && pfctl -d >/dev/null 2>&1' &
+  local wd_pid=$!
+  ok "Watchdog armed (PID $wd_pid): pf auto-disables in 300s."
+
+  sudo pfctl -f /etc/pf.conf && sudo pfctl -E
+  ok "pf ENABLED. Active rules:"
+  sudo pfctl -sr | sed 's/^/  /'
+
+  say ""
+  say "${YLW}EXPECT THIS SESSION TO DROP if you are running setup over SSH.${RST}"
+  say "That is normal pf behavior, not a failure. Keep reading from a fresh"
+  say "terminal. TEST NOW from the desktop (${ADMIN_IPS%%,*} ...):"
+  say "  ssh ${LLM_USER}@${LOCAL_IP} 'echo alive'"
+  say ""
+  say "If the test WORKS, cancel the watchdog from any admin session or the"
+  say "console (this session may already be gone):"
+  say "  sudo pkill -f 'sleep 300'"
+  say "If the test FAILS, do nothing — pf disables itself within 5 minutes."
+
+  # Opportunistic in-session confirm: only reachable if the session survived
+  # (e.g. setup run from the console). The out-of-band path above is the
+  # primary one for SSH-hosted runs.
+  if [[ $(ask_yn "Session still alive? Did the SSH test WORK? Cancel the watchdog?" "no") == 0 ]]; then
+    sudo kill "$wd_pid" 2>/dev/null && ok "Watchdog canceled — pf stays enabled."
+  else
+    say "Watchdog left running — pf will disable itself within 5 minutes."
+    say "Fix admin IPs in $anchor and re-run this phase."
   fi
 
   say "Admin IPs later:  temp: sudo pfctl -t admin -T add <ip> | permanent: edit $anchor + sudo pfctl -f /etc/pf.conf"
