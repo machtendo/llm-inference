@@ -294,6 +294,30 @@ phase_lockdown() {
     return 0
   fi
 
+  # Key-only enforcement strands password-authenticated admin sessions: the
+  # CURRENT session survives the sshd restart, but once it ends there is no
+  # way back in without console access (observed 2026-12-08). Guard the
+  # admin's own key path BEFORE writing the hardening config.
+  if [[ -s "$HOME/.ssh/authorized_keys" ]]; then
+    ok "admin key auth already in place for '$USER'"
+  else
+    warn "No ~/.ssh/authorized_keys for THIS admin account ('$USER')."
+    warn "After key-only enforcement, a password-based admin SSH login"
+    warn "cannot reconnect — recovery would require console access."
+    if [[ $(ask_yn "Install the desktop's public key for this admin account now?" "yes") == 0 ]]; then
+      say "Paste the desktop's public key (the same one installed for '$LLM_USER' works):"
+      read -r akey
+      if [[ -n $akey ]]; then
+        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+        printf '%s\n' "$akey" >> "$HOME/.ssh/authorized_keys"
+        chmod 600 "$HOME/.ssh/authorized_keys"
+        ok "Key installed for admin ('$USER')"
+      else
+        warn "No key pasted — proceed only if you have console access to this machine."
+      fi
+    fi
+  fi
+
   local conf="/etc/ssh/sshd_config.d/99-headless-hardening.conf"
   if grep -q 'Include.*/etc/ssh/sshd_config.d' /etc/ssh/sshd_config 2>/dev/null && sudo mkdir -p /etc/ssh/sshd_config.d; then
     if [[ ! -f $conf ]]; then
