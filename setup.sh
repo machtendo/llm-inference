@@ -848,8 +848,13 @@ EOS
 
   if [[ $(ask_yn "Start herdr + oMLX as '$LLM_USER' now?" "yes") == 0 ]]; then
     say "Attempting detached start via sudo -u ..."
-    sudo -u "$LLM_USER" -H nohup setsid bash "/Users/$LLM_USER/bin/infermgr up" \
-      > "/Users/$LLM_USER/.omlx/first-start.log" 2>&1 < /dev/null &
+    # The log must be opened INSIDE the sudo -u boundary; otherwise the
+    # admin shell creates a ROOT-owned first-start.log in the service
+    # user's .omlx dir, and every later llm-side redirect into it fails
+    # with EACCES (observed 2026-12-08).
+    sudo -u "$LLM_USER" -H bash -c \
+      'nohup setsid ~/bin/infermgr up >> ~/.omlx/first-start.log 2>&1 < /dev/null &' \
+      || warn "Detached start did not spawn cleanly"
     disown
     sleep 25
     if sudo -u "$LLM_USER" -H bash -c \
@@ -858,7 +863,9 @@ EOS
       ok "oMLX is answering on 127.0.0.1:8383 (log: /Users/$LLM_USER/.omlx/first-start.log)"
     else
       warn "API not answering yet — check the start log:"
-      warn "  sudo -u $LLM_USER cat /Users/$LLM_USER/.omlx/first-start.log"
+      warn "--- last 20 lines of first-start.log (read as the service user) ---"
+    sudo -u "$LLM_USER" -H bash -c 'tail -n 20 ~/.omlx/first-start.log' 2>/dev/null || true
+    warn "--------------------------------------------------------------"
       warn "or attach interactively:  ssh -t ${LLM_USER}@${LOCAL_IP} herdr"
     fi
     warn "If this start didn't survive your admin logout, the canonical path is simply:"
@@ -932,7 +939,7 @@ set skip on lo0
 block in all
 pass out all keep state
 pass in on \$ext_if proto tcp from <admin> to (\$ext_if) port 22
-pass in on \$ext_if proto icmp from <admin> icmp-type echoreq
+pass in on \$ext_if inet proto icmp from <admin> icmp-type echoreq
 EOF
   ok "Wrote $anchor"
 
