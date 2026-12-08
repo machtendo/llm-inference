@@ -393,7 +393,7 @@ phase_service_home() {
   # it, sudo inherits the admin caller's cwd (e.g. ~/Downloads), which the
   # service user cannot traverse, producing getcwd errors and relative-path
   # hazards.
-  sudo -u "$LLM_USER" -H bash -c 'cd "$HOME" && mkdir -p ~/.omlx/models ~/bin ~/.config && umask 077' \
+  sudo -u "$LLM_USER" -H bash -c 'cd "$HOME" && mkdir -p ~/.omlx/models ~/bin ~/.config/herdr && umask 077' \
     || die "Could not set up /Users/$LLM_USER"
 
   sudo -u "$LLM_USER" -H bash -c \
@@ -605,6 +605,7 @@ do_up() {
   # 1) herdr server
   if ! herdr_server_up; then
     step "starting herdr server (background)"
+    mkdir -p "$HOME/.config/herdr"
     nohup herdr server >>"$HOME/.config/herdr/infermgr-server.log" 2>&1 &
   fi
   wait_herdr_server
@@ -769,6 +770,7 @@ EOM
   fi
   if ! herdr_server_up; then
     step "starting herdr server on the new binary"
+    mkdir -p "$HOME/.config/herdr"
     nohup herdr server >>"$HOME/.config/herdr/infermgr-server.log" 2>&1 &
   fi
   wait_herdr_server
