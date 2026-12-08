@@ -210,7 +210,7 @@ These were all hit during bring-up. Each is handled in the script; this list exi
 
 ## Setup
 
-Run `headless-studio-setup.sh` once as the admin user, over SSH. See the script header for the phase-by-phase breakdown. It is re-runnable: completed phases are detected and skipped.
+Run `setup.sh` once as the admin user, over SSH. See the script header for the phase-by-phase breakdown. It is re-runnable: completed phases are detected and skipped.
 
 Order-of-operations cheat sheet:
 
