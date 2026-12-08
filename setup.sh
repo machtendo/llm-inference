@@ -846,12 +846,6 @@ EOS
   warn "Healthcheck matches the string 'startup' — tighten it to your oMLX build's"
   warn "exact startup line once you see it in the pane (avoids false positives)."
 
-  # Legacy cleanup: remove the old helper if left by a prior install
-  if [[ -f "/Users/$LLM_USER/bin/omlx-up" ]]; then
-    sudo rm -f "/Users/$LLM_USER/bin/omlx-up"
-    ok "Removed legacy ~/bin/omlx-up (superseded by infermgr)"
-  fi
-
   if [[ $(ask_yn "Start herdr + oMLX as '$LLM_USER' now?" "yes") == 0 ]]; then
     say "Attempting detached start via sudo -u ..."
     sudo -u "$LLM_USER" -H nohup setsid bash "/Users/$LLM_USER/bin/infermgr up" \
