@@ -196,7 +196,6 @@ These were all hit during bring-up. Each is handled in the script; this list exi
 │   └── settings.json          # written by oMLX/dashboard; edit only when stopped
 ├── bin/
 │   ├── infermgr               # Inference Manager: up/down/restart/status/update
-│   └── omlx-up                # legacy wrapper → 'infermgr up' (kept for muscle memory)
 └── .config/herdr/
     ├── herdr.sock             # API socket (server owns all PTYs)
     └── herdr-server.log

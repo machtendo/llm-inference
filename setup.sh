@@ -59,14 +59,12 @@
 #     a fixed duration and hope.
 #
 # NOTE ON the Inference Manager (merged 2026-12-07):
-#   * Phase 4 installs ~/bin/infermgr, replacing the old ~/bin/omlx-up.
-#     Commands: up | down | restart | status [--show-key] | update.
+#   * Phase 4 installs ~/bin/infermgr (commands: up | down | restart |
+#     status [--show-key] | update). On re-run it refreshes the binary.
 #   * infermgr refuses to run as root (brew needs the admin USER, not
 #     root; $HOME-relative paths; llm-writable file = sudo priv-esc vector).
 #   * `update` splits identities by design: admin pastes the brew line,
 #     then the service user runs the llm-side refresh.
-#   * If a legacy ~/bin/omlx-up exists, Phase 4 replaces it with a thin
-#     compat alias pointing at `infermgr up` for muscle memory.
 #
 # USAGE
 #   scp headless-studio-setup.sh admin@studio:~
@@ -402,7 +400,7 @@ phase_service_home() {
     'cd "$HOME" && { [[ -s ~/.omlx/api.key ]] || { openssl rand -hex 12 > ~/.omlx/api.key; chmod 600 ~/.omlx/api.key; }; }' \
     && ok "API key present at /Users/$LLM_USER/.omlx/api.key"
 
-  # ── Inference Manager (replaces the old omlx-up helper) ──────────────
+  # ── Inference Manager ────────────────────────────────────────────────
   sudo tee "/Users/$LLM_USER/bin/infermgr" >/dev/null <<'EOS'
 #!/bin/bash
 #
@@ -607,7 +605,7 @@ do_up() {
   # 1) herdr server
   if ! herdr_server_up; then
     step "starting herdr server (background)"
-    nohup herdr server >>"$HOME/.config/herdr/omlx-up-server.log" 2>&1 &
+    nohup herdr server >>"$HOME/.config/herdr/infermgr-server.log" 2>&1 &
   fi
   wait_herdr_server
 
@@ -771,7 +769,7 @@ EOM
   fi
   if ! herdr_server_up; then
     step "starting herdr server on the new binary"
-    nohup herdr server >>"$HOME/.config/herdr/omlx-up-server.log" 2>&1 &
+    nohup herdr server >>"$HOME/.config/herdr/infermgr-server.log" 2>&1 &
   fi
   wait_herdr_server
 
@@ -848,16 +846,10 @@ EOS
   warn "Healthcheck matches the string 'startup' — tighten it to your oMLX build's"
   warn "exact startup line once you see it in the pane (avoids false positives)."
 
-  # Legacy cleanup: if the old helper exists, replace it with a thin alias
+  # Legacy cleanup: remove the old helper if left by a prior install
   if [[ -f "/Users/$LLM_USER/bin/omlx-up" ]]; then
-    sudo tee "/Users/$LLM_USER/bin/omlx-up" >/dev/null <<'EOM'
-#!/bin/bash
-# omlx-up — legacy name preserved for muscle memory; now a thin wrapper.
-exec "$HOME/bin/infermgr" up "$@"
-EOM
-    sudo chown "$LLM_USER" "/Users/$LLM_USER/bin/omlx-up"
-    sudo chmod 755 "/Users/$LLM_USER/bin/omlx-up"
-    ok "Old ~/bin/omlx-up converted to a wrapper around 'infermgr up'"
+    sudo rm -f "/Users/$LLM_USER/bin/omlx-up"
+    ok "Removed legacy ~/bin/omlx-up (superseded by infermgr)"
   fi
 
   if [[ $(ask_yn "Start herdr + oMLX as '$LLM_USER' now?" "yes") == 0 ]]; then
