@@ -214,13 +214,13 @@ Run `setup.sh` once as the admin user, over SSH. See the script header for the p
 One-liner (stdin stays attached to your terminal for the interactive prompts):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.0/setup.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.1/setup.sh)
 ```
 
 Review-first (recommended the first time — it is a sudo-heavy hardening script):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.0/setup.sh -o setup.sh
+curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.1/setup.sh -o setup.sh
 less setup.sh      # read it, then run when satisfied
 bash setup.sh
 ```
