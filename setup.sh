@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# headless-studio-setup.sh — Interactive setup for a headless Mac Studio
+# headless-studio-setup.sh — Interactive setup for a macOS Inference Server
 # inference server, run ONCE as your ADMIN user over SSH.
 #
 # What it does:
@@ -112,6 +112,9 @@ pause_here() {
 phase() { printf '\n%s══ %s ══%s\n' "$BOLD" "$*" "$RST"; }
 
 hostname_short() { scutil --get ComputerName 2>/dev/null | tr -d ' ' || echo studio; }
+
+# Deployment configuration (customize here, not in phase bodies)
+PORT_OMLX=8383                   # oMLX API port (loopback-only; clients reach it via SSH tunnel)
 
 # globals filled by preflight
 EXT_IF="en0"; ADMIN_IPS=""; LLM_USER="llm"; HOST_HINT=""; LOCAL_IP=""
@@ -366,7 +369,9 @@ ensure_brew() {
   if command -v brew >/dev/null; then ok "Homebrew present"; eval "$(brew shellenv)"; return; fi
   say "Installing Homebrew as the admin user..."
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || die "brew install failed"
-  eval "$(/opt/homebrew/bin/brew shellenv)"
+  local brew_bin=/opt/homebrew/bin/brew
+  [[ -x $brew_bin ]] || brew_bin=/usr/local/bin/brew
+  eval "$("$brew_bin" shellenv)"
   ok "Homebrew installed"
 }
 
@@ -429,7 +434,7 @@ phase_service_home() {
   sudo tee "/Users/$LLM_USER/bin/infermgr" >/dev/null <<'EOS'
 #!/bin/bash
 #
-# infermgr — Inference Manager for a headless Mac Studio appliance.
+# infermgr — Inference Manager for a macOS Inference Server appliance.
 #
 # Manages the oMLX + Herdr inference stack as the 'llm' service user.
 #
@@ -885,9 +890,9 @@ EOS
     disown
     sleep 25
     if sudo -u "$LLM_USER" -H bash -c \
-      'cd "$HOME" && curl -s -m 5 http://127.0.0.1:8383/v1/models -H "Authorization: Bearer $(cat ~/.omlx/api.key)" | head -c 200' \
+      "cd \"\$HOME\" && curl -s -m 5 http://127.0.0.1:${PORT_OMLX}/v1/models -H \"Authorization: Bearer \$(cat ~/.omlx/api.key)\" | head -c 200" \
       | grep -q .; then
-      ok "oMLX is answering on 127.0.0.1:8383 (log: /Users/$LLM_USER/.omlx/first-start.log)"
+      ok "oMLX is answering on 127.0.0.1:${PORT_OMLX} (log: /Users/$LLM_USER/.omlx/first-start.log)"
     else
       warn "API not answering yet — check the start log:"
       warn "--- last 20 lines of first-start.log (read as the service user) ---"
@@ -907,7 +912,7 @@ EOS
   say "  ~/bin/infermgr restart   bounce the stack        | help     usage"
   say "Day-to-day access from the desktop:"
   say "  interactive :  ssh -t ${LLM_USER}@${LOCAL_IP} herdr"
-  say "  API tunnel  :  ssh -L 8383:127.0.0.1:8383 ${LLM_USER}@${LOCAL_IP}"
+  say "  API tunnel  :  ssh -L ${PORT_OMLX}:127.0.0.1:${PORT_OMLX} ${LLM_USER}@${LOCAL_IP}"
   pause_here
 }
 
@@ -1065,7 +1070,7 @@ EOF
 # ────────────────────────────── main ─────────────────────────────────────
 main() {
   clear 2>/dev/null || true
-  printf '%sHeadless Mac Studio Setup — llm service user + oMLX + herdr + hardened SSH + pf%s\n\n' "$BOLD" "$RST"
+  printf '%smacOS Inference Server Setup — llm service account + oMLX + herdr + hardened SSH + pf%s\n\n' "$BOLD" "$RST"
   say "Run this ONCE as Administrator User via SSH. Re-runnable."
   echo
 
@@ -1094,7 +1099,7 @@ main() {
   echo "     User ${LLM_USER}"
   echo "     IdentityFile ~/.ssh/<your-private-key-file>"
   echo "     IdentitiesOnly yes"
-  echo "     LocalForward 8383 127.0.0.1:8383"
+  echo "     LocalForward ${PORT_OMLX} 127.0.0.1:${PORT_OMLX}"
   echo
   ok "Complete. Remember: keep the pf anchor handy — /etc/pf.anchors/studio-headless"
 }
