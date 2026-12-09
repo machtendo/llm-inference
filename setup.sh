@@ -915,10 +915,17 @@ EOS
 phase_wired_limit() {
   phase "Phase 5: GPU Wired Memory Limit (optional)"
 
-  say "Default lets the GPU use roughly 75-80% of RAM."
+  # Derive the default from the ACTUAL machine — macOS caps GPU wired memory
+  # at ~75% of RAM out of the box; a boot-time daemon can raise it (~93%).
+  # Read physical RAM at runtime instead of assuming a configuration.
+  local ram_gb default_gb gb mb
+  ram_gb=$(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 ))
+  default_gb=$(( ram_gb * 93 / 100 ))
+  say "This machine has ${ram_gb} GB of RAM."
+  say "macOS lets the GPU wire roughly 75% of that by default (~$(( ram_gb * 75 / 100 )) GB)."
+  say "A boot-time daemon can raise the ceiling (recommended default: ${default_gb} GB, ~93%)."
   if [[ $(ask_yn "Install a boot-time LaunchDaemon raising it?" "no") == 0 ]]; then
-    local gb mb
-    gb=$(ask "GPU wired limit in GB" "238")
+    gb=$(ask "GPU wired limit in GB" "$default_gb")
     mb=$(( gb * 1024 ))
     if sudo tee /Library/LaunchDaemons/local.wiredlimit.plist >/dev/null <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
