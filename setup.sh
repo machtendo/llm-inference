@@ -288,6 +288,23 @@ phase_lockdown() {
 
   sudo defaults write /Library/Preferences/com.apple.loginwindow GuestEnabled -bool false && ok "Guest Account Disabled"
 
+  # Keep the headless server awake: disable idle system sleep so the box
+  # never drops network connectivity. Display sleep is left at its current
+  # (default) setting — harmless on a headless box, and the screen/dim
+  # preference stays the operator's, made in System Settings if they ever
+  # attach one. Takes effect immediately and survives reboots (pmset is
+  # persistent). Idempotent: re-setting the same value is a no-op.
+  if pmset -g | grep -qE '^\s*sleep\s+0'; then
+    ok "System sleep already disabled."
+  else
+    local cur_sleep
+    cur_sleep=$(pmset -g custom | awk '/^\s*sleep/{print $2}' | head -1)
+    [[ -n "$cur_sleep" ]] && say "Current system idle sleep: ${cur_sleep} min."
+    sudo pmset -a sleep 0 \
+      && ok "System idle sleep disabled (network stays up; display sleep unchanged)." \
+      || warn "Could not disable system sleep — the box may hibernate when idle."
+  fi
+
   for svc in com.apple.screensharing com.apple.AppleFileServer; do
     if sudo launchctl list "$svc" &>/dev/null; then
       sudo launchctl unload -w "/System/Library/LaunchDaemons/${svc}.plist" 2>/dev/null \
