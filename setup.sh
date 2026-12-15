@@ -394,8 +394,15 @@ install_omlx() {
   # THIS machine before choosing the flag. Without kernels, models fall back
   # to slower generic paths (per the formula: GLM-5.2 prefill ~30x slower).
   local omlx_args=()
+  # Detection deliberately EXECUTES the Metal compiler, not `xcrun -f metal`:
+  # since Xcode 26 `metal` is a shim whose mere presence does NOT prove the
+  # separately-downloaded Metal toolchain behind it works (formula source
+  # says the -f lookup "succeeds and the build then fails much later with
+  # an opaque CMake error"). `xcrun metal --version` is the formula's own
+  # recommended preflight; a stale xcrun cache can false-negative, cured
+  # by: rm -f "${TMPDIR:-/tmp}/xcrun_db"
   if [[ "$(xcode-select -p)" == "/Applications/Xcode.app"* ]] \
-     && xcrun -f metal >/dev/null 2>&1; then
+     && /usr/bin/xcrun metal --version >/dev/null 2>&1; then
     omlx_args=(--with-custom-kernel)
     say "Full Xcode + Metal toolchain detected — building oMLX with custom kernels"
   else
