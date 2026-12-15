@@ -413,7 +413,10 @@ install_omlx() {
   # Formula prompts to confirm kernel-less installs (30s timeout, cancels on
   # miss); echo y satisfies it when installing without the kernels, and is a
   # harmless no-op when the kernel flag is present.
-  echo y | brew install "${omlx_args[@]}" jundot/omlx/omlx \
+  # NOTE the array-expansion guard: macOS ships bash 3.2, where set -u treats
+  # "${arr[@]}" of an EMPTY array as an unbound variable (fixed in bash 4.4).
+  # The + form expands to nothing when the array is empty, safely under set -u.
+  echo y | brew install ${omlx_args[@]+"${omlx_args[@]}"} jundot/omlx/omlx \
     || die "oMLX install failed — run 'omlx --help' docs check; the formula requires macOS 15+ on Apple Silicon"
 }
 
