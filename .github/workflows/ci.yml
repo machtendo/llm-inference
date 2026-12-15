@@ -55,8 +55,10 @@ jobs:
 
       - name: MODEL_DIR stays a relative path
         run: |
-          md=$(grep -E '^MODEL_DIR=' setup.sh | cut -d= -f2- | tr -d '"' )
+          # strip inline comments, then evaluate the assignment cleanly
+          md=$(bash -c 'set -u; source <(grep -E "^MODEL_DIR=" setup.sh | sed "s/[[:space:]]*#.*//"); echo "$MODEL_DIR"')
           case "$md" in
             /*) echo "ERROR: MODEL_DIR must be relative to \$HOME, got: $md"; exit 1;;
+            "") echo "ERROR: MODEL_DIR not resolvable"; exit 1;;
             *) echo "MODEL_DIR relative OK ($md)";;
           esac
