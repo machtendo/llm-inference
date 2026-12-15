@@ -114,7 +114,11 @@ phase() { printf '\n%s══ %s ══%s\n' "$BOLD" "$*" "$RST"; }
 hostname_short() { scutil --get ComputerName 2>/dev/null | tr -d ' ' || echo studio; }
 
 # Deployment configuration (customize here, not in phase bodies)
-PORT_OMLX=8383                   # oMLX API port (loopback-only; clients reach it via SSH tunnel)
+PORT_OMLX=8383                    # oMLX API port (loopback-only; clients reach it via SSH tunnel)
+MODEL_DIR=".omlx/models"          # oMLX model directory (relative to the service account's $HOME)
+MEMORY_GUARD="balanced"            # oMLX memory-guard policy (balanced | strict | unbounded — as supported by your oMLX build)
+WIRED_LIMIT_PCT=93                # Phase 5: % of RAM the GPU wired-memory daemon raises the ceiling to
+PF_ANCHOR_NAME="studio-headless"  # pf anchor file name under /etc/pf.anchors/ (referenced from /etc/pf.conf)
 
 # globals filled by preflight
 EXT_IF="en0"; ADMIN_IPS=""; LLM_USER="llm"; HOST_HINT=""; LOCAL_IP=""
@@ -423,7 +427,7 @@ phase_service_home() {
   # it, sudo inherits the admin caller's cwd (e.g. ~/Downloads), which the
   # service user cannot traverse, producing getcwd errors and relative-path
   # hazards.
-  sudo -u "$LLM_USER" -H bash -c 'cd "$HOME" && mkdir -p ~/.omlx/models ~/bin ~/.config/herdr && umask 077' \
+  sudo -u "$LLM_USER" -H bash -c "cd \"\$HOME\" && mkdir -p ~/$MODEL_DIR ~/bin ~/.omlx ~/.config/herdr && umask 077" \
     || die "Could not set up /Users/$LLM_USER"
 
   sudo -u "$LLM_USER" -H bash -c \
@@ -496,7 +500,7 @@ set -u
 # ───────────────────────── constants ─────────────────────────────────────
 PORT=8383
 KEYFILE="$HOME/.omlx/api.key"
-MODELS="$HOME/.omlx/models"
+MODELS="$HOME/__MODEL_DIR__"
 SOCKET="$HOME/.config/herdr/herdr.sock"
 WORKSPACE_LABEL="infer"
 STARTUP_MATCH="startup"
@@ -664,7 +668,7 @@ do_up() {
   step "starting oMLX in pane"
   herdr pane run "$pane" \
     omlx serve --host 127.0.0.1 --port "$PORT" --model-dir "$MODELS" \
-               --memory-guard balanced --api-key "$keyval" \
+               --memory-guard __MEMORY_GUARD__ --api-key "$keyval" \
     || fail "herdr pane run failed (invalid pane id or command?)"
 
   # 5) oMLX Health Check
@@ -872,6 +876,10 @@ case "$cmd" in
   *)       usage; exit 1 ;;
 esac
 EOS
+  # Substitute deployment-config placeholders (the heredoc cannot see
+  # setup.sh variables; infermgr must stay self-contained once deployed)
+  sudo sed -i '' -e "s|__MODEL_DIR__|$MODEL_DIR|" -e "s|__MEMORY_GUARD__|$MEMORY_GUARD|" \
+    "/Users/$LLM_USER/bin/infermgr"
   sudo chown "$LLM_USER" "/Users/$LLM_USER/bin/infermgr"
   sudo chmod 755 "/Users/$LLM_USER/bin/infermgr"
   ok "Wrote /Users/$LLM_USER/bin/infermgr (Inference Manager: up | down | restart | status | update)"
@@ -921,14 +929,14 @@ phase_wired_limit() {
   phase "Phase 5: GPU Wired Memory Limit (optional)"
 
   # Derive the default from the ACTUAL machine — macOS caps GPU wired memory
-  # at ~75% of RAM out of the box; a boot-time daemon can raise it (~93%).
+  # at ~75% of RAM out of the box; a boot-time daemon can raise it (default: WIRED_LIMIT_PCT%).
   # Read physical RAM at runtime instead of assuming a configuration.
   local ram_gb default_gb gb mb
   ram_gb=$(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 ))
-  default_gb=$(( ram_gb * 93 / 100 ))
+  default_gb=$(( ram_gb * WIRED_LIMIT_PCT / 100 ))
   say "This machine has ${ram_gb} GB of RAM."
   say "macOS lets the GPU wire roughly 75% of that by default (~$(( ram_gb * 75 / 100 )) GB)."
-  say "A boot-time daemon can raise the ceiling (recommended default: ${default_gb} GB, ~93%)."
+  say "A boot-time daemon can raise the ceiling (recommended default: ${default_gb} GB, ~${WIRED_LIMIT_PCT}%)."
   if [[ $(ask_yn "Install a boot-time LaunchDaemon raising it?" "no") == 0 ]]; then
     gb=$(ask "GPU wired limit in GB" "$default_gb")
     mb=$(( gb * 1024 ))
@@ -967,7 +975,7 @@ phase_pf() {
 
   [[ $(ask_yn "Continue with these rules?" "yes") == 0 ]] || { warn "pf skipped; re-run later."; return 0; }
 
-  local anchor=/etc/pf.anchors/studio-headless
+  local anchor="/etc/pf.anchors/$PF_ANCHOR_NAME"
   sudo mkdir -p /etc/pf.anchors
   sudo cp "$anchor" "${anchor}.bak" 2>/dev/null || true
   sudo tee "$anchor" >/dev/null <<EOF
@@ -983,8 +991,9 @@ EOF
   ok "Wrote $anchor"
 
   sudo cp /etc/pf.conf /etc/pf.conf.pre-studio 2>/dev/null || true
-  if ! sudo grep -q 'studio-headless' /etc/pf.conf; then
-    printf '\nanchor "studio-headless"\nload anchor "studio-headless" from "/etc/pf.anchors/studio-headless"\n' \
+  if ! sudo grep -q "$PF_ANCHOR_NAME" /etc/pf.conf; then
+    printf '\nanchor "%s"\nload anchor "%s" from "/etc/pf.anchors/%s"\n' \
+      "$PF_ANCHOR_NAME" "$PF_ANCHOR_NAME" "$PF_ANCHOR_NAME" \
       | sudo tee -a /etc/pf.conf >/dev/null
     ok "Hooked anchor into /etc/pf.conf (backup: pf.conf.pre-studio)"
   else
@@ -1101,7 +1110,7 @@ main() {
   echo "     IdentitiesOnly yes"
   echo "     LocalForward ${PORT_OMLX} 127.0.0.1:${PORT_OMLX}"
   echo
-  ok "Complete. Remember: keep the pf anchor handy — /etc/pf.anchors/studio-headless"
+  ok "Complete. Remember: keep the pf anchor handy — /etc/pf.anchors/$PF_ANCHOR_NAME"
 }
 
 main "$@"
