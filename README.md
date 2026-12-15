@@ -211,16 +211,16 @@ These were all hit during bring-up. Each is handled in the script; this list exi
 
 Run `setup.sh` once as the admin user, over SSH. See the script header for the phase-by-phase breakdown. It is re-runnable: completed phases are detected and skipped.
 
-One-liner (stdin stays attached to your terminal for the interactive prompts):
+One-liner (stdin stays attached to your terminal for the interactive prompts). `latest` is a moving tag that tracks the most recent release; to pin an exact version, substitute `v0.1.2`:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.2/setup.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/latest/setup.sh)
 ```
 
 Review-first (recommended the first time — it is a sudo-heavy hardening script):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/v0.1.2/setup.sh -o setup.sh
+curl -fsSL https://raw.githubusercontent.com/machtendo/llm-inference/latest/setup.sh -o setup.sh
 less setup.sh      # read it, then run when satisfied
 bash setup.sh
 ```
