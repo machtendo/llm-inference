@@ -288,21 +288,30 @@ phase_lockdown() {
 
   sudo defaults write /Library/Preferences/com.apple.loginwindow GuestEnabled -bool false && ok "Guest Account Disabled"
 
-  # Keep the headless server awake: disable idle system sleep so the box
-  # never drops network connectivity. Display sleep is left at its current
-  # (default) setting — harmless on a headless box, and the screen/dim
-  # preference stays the operator's, made in System Settings if they ever
-  # attach one. Takes effect immediately and survives reboots (pmset is
-  # persistent). Idempotent: re-setting the same value is a no-op.
-  if pmset -g | grep -qE '^\s*sleep\s+0'; then
-    ok "System sleep already disabled."
+  # Keep the headless server awake while ON POWER: disable idle system sleep
+  # for the AC profile ONLY (-c). Deliberately NOT '-a':
+  #   * Desktops (Studio/mini) have no battery profile, so -c === -a there.
+  #   * Laptops on battery keep their normal sleep settings — a portable
+  #     that ran '-a' would never idle-sleep on battery, and a laptop bagged
+  #     awake can overheat. Serving-on-battery was never the design goal;
+  #     if someone uses a MacBook as the inference box on wall power, -c
+  #     keeps it awake exactly while plugged in.
+  # Display sleep is left at the machine's current setting — moot on a
+  # headless box (no GUI session). Takes effect immediately, survives
+  # reboots (pmset is persistent). Idempotent: same value re-set is a no-op.
+  # Parser reads the AC Power section when per-profile output exists
+  # (laptops); on desktops there is only one unnamed section, so fall back
+  # to the first sleep line.
+  local cur_sleep
+  cur_sleep=$(pmset -g custom | awk '/^AC Power:/{ac=1} ac && /^[[:space:]]*sleep[[:space:]]/{print $2; exit}')
+  [[ -z "$cur_sleep" ]] && cur_sleep=$(pmset -g custom | awk '/^[[:space:]]*sleep[[:space:]]/{print $2; exit}')
+  if [[ "$cur_sleep" == 0 ]]; then
+    ok "Idle sleep already disabled for the power-adapter profile."
   else
-    local cur_sleep
-    cur_sleep=$(pmset -g custom | awk '/^\s*sleep/{print $2}' | head -1)
-    [[ -n "$cur_sleep" ]] && say "Current system idle sleep: ${cur_sleep} min."
-    sudo pmset -a sleep 0 \
-      && ok "System idle sleep disabled (network stays up; display sleep unchanged)." \
-      || warn "Could not disable system sleep — the box may hibernate when idle."
+    [[ -n "$cur_sleep" ]] && say "Current idle sleep (on power): ${cur_sleep} min."
+    sudo pmset -c sleep 0 \
+      && ok "Idle sleep disabled on wall power (network stays up; battery sleep untouched; display sleep unchanged)." \
+      || warn "Could not disable system sleep — the box may hibernate when idle on power."
   fi
 
   for svc in com.apple.screensharing com.apple.AppleFileServer; do
