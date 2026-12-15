@@ -389,7 +389,24 @@ install_omlx() {
   # harmless no-op on older versions.
   brew trust --formula jundot/omlx/omlx 2>/dev/null \
     || brew trust jundot/omlx 2>/dev/null || true
-  brew install jundot/omlx/omlx \
+  # Custom-kernel builds need FULL Xcode with the Metal toolchain (CLT alone
+  # lacks `metal`). Homebrew's installer only ever installs CLT, so check on
+  # THIS machine before choosing the flag. Without kernels, models fall back
+  # to slower generic paths (per the formula: GLM-5.2 prefill ~30x slower).
+  local omlx_args=()
+  if [[ "$(xcode-select -p)" == "/Applications/Xcode.app"* ]] \
+     && xcrun -f metal >/dev/null 2>&1; then
+    omlx_args=(--with-custom-kernel)
+    say "Full Xcode + Metal toolchain detected — building oMLX with custom kernels"
+  else
+    warn "No full Xcode/Metal toolchain — installing oMLX WITHOUT custom kernels."
+    warn "For native kernels later: install Xcode, run 'xcodebuild -downloadComponent"
+    warn "MetalToolchain', then 'brew reinstall omlx --with-custom-kernel'."
+  fi
+  # Formula prompts to confirm kernel-less installs (30s timeout, cancels on
+  # miss); echo y satisfies it when installing without the kernels, and is a
+  # harmless no-op when the kernel flag is present.
+  echo y | brew install "${omlx_args[@]}" jundot/omlx/omlx \
     || die "oMLX install failed — run 'omlx --help' docs check; the formula requires macOS 15+ on Apple Silicon"
 }
 
