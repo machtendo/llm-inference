@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax-and-smoke:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Report runner shell versions
+        run: |
+          /bin/bash --version | head -1
+          bash --version | head -1
+
+      - name: bash -n syntax check (Apple bash 3.2)
+        run: /bin/bash -n setup.sh
+
+      - name: Embedded infermgr parses standalone
+        run: |
+          awk "/<<'EOS'/{flag=1;next} /^EOS/{flag=0} flag" setup.sh > /tmp/infermgr_extracted.sh
+          /bin/bash -n /tmp/infermgr_extracted.sh
+
+      - name: Placeholder substitution leaves no tokens behind
+        run: |
+          awk "/<<'EOS'/{flag=1;next} /^EOS/{flag=0} flag" setup.sh \
+            | sed -e "s|__MODEL_DIR__|.omlx/models|" -e "s|__MEMORY_GUARD__|balanced|" \
+            > /tmp/infermgr_deployed.sh
+          if grep -q '__MODEL_DIR__\|__MEMORY_GUARD__' /tmp/infermgr_deployed.sh; then
+            echo "ERROR: unsubstituted placeholders remain"; exit 1
+          fi
+          /bin/bash -n /tmp/infermgr_deployed.sh
+
+      - name: Smoke: bash 3.2 + set -u empty/populated array guard
+        run: |
+          /bin/bash -uc '
+            args=()
+            printf "[%s]" ${args[@]+"${args[@]}"} || exit 1
+            echo " empty-array guard OK"
+            args=(--with-custom-kernel)
+            printf "[%s]" ${args[@]+"${args[@]}"} || exit 1
+            echo " populated-array guard OK"
+          '
+
+      - name: Config knobs are defined exactly once
+        run: |
+          for var in PORT_OMLX MODEL_DIR MEMORY_GUARD WIRED_LIMIT_PCT PF_ANCHOR_NAME; do
+            n=$(grep -cE "^${var}=" setup.sh)
+            [ "$n" -eq 1 ] || { echo "ERROR: ${var} defined ${n} times (expected 1)"; exit 1; }
+          done
+          echo "config knobs OK"
+
+      - name: MODEL_DIR stays a relative path
+        run: |
+          md=$(grep -E '^MODEL_DIR=' setup.sh | cut -d= -f2- | tr -d '"' )
+          case "$md" in
+            /*) echo "ERROR: MODEL_DIR must be relative to \$HOME, got: $md"; exit 1;;
+            *) echo "MODEL_DIR relative OK ($md)";;
+          esac
